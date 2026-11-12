@@ -225,3 +225,15 @@ scan/listener resources. Compact protocol evidence is retained at
 The `.036` result covers lifecycle/GAP only; it does not inherit `.043` CoC
 acceptance. Physical-radio range/timing, throughput, phone/Audio coexistence,
 screen-off guarantees and long-duration stability remain unverified.
+
+## `.043` registration through the Supervisor service (2026-11-12)
+
+`.043` now publishes its Feature through `ctx->quickapp` (Canopus ADR-CAN-014)
+instead of hooking the ferry dispatch itself. On a fresh Mirage `.043` device
+whose installer carried the working-tree Supervisor, a separate resident probe
+module routed the dispatch first; Astrolink v44 then activated through the
+companion bridge with activation error 0. One QuickApp requiring
+`canopus.astrolink` and both probe Features saw all three as objects, and
+`getCapabilities()` returned `supported true`, `maxLinks 16`, on two separate
+starts. This run covers registration and a native method call only; the
+lifecycle probe and CoC traffic were not repeated on this build.
