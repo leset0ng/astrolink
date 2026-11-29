@@ -114,7 +114,9 @@ six required QuickJS value APIs. Earlier claims that those operations required
 writev, custom string allocation, or ArrayBuffer compositions were incorrect.
 `uv_close` exists at `0x0C2DB874`; its async storage is 112 bytes. The independent
 ferry registration path and its measured object chain are documented in
-`docs/p67-shim-contract.md`.
+`docs/p67-shim-contract.md`; `.036` still uses it, while `.043` registers through
+the Supervisor's QuickApp service. A target whose Supervisor offers that service
+should use it rather than hook the same dispatch a second time.
 
 IDA's recognized function list can miss real entry points, as it did for the
 one-argument `fs_putfilep`. Check bounded raw instructions and caller setup when

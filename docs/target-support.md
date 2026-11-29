@@ -62,12 +62,21 @@ gate and is not inferred from that lifecycle result.
 
 ## P67 native integration
 
-P67 now has its own ferry registration implementation in `src/qjs/ferry.rs`.
-It wraps the real FrameworkExt application factory and Application initializer
-through RAM virtual-table pointers, then registers the resident descriptor into
-each actual application's native registry. It retains the stock host, runtime,
-manager and application behavior. Creating an unrelated manager from a minimal
-host does not publish a Feature in those applications.
+On `.043` the descriptor is published through the Supervisor's QuickApp
+service (`ctx->quickapp`, Canopus ADR-CAN-014, `src/qjs/supervisor.rs`). The
+Supervisor owns the ferry dispatch and registers every published description
+into each QuickApp after its stock init, so Astrolink and other modules that
+publish Features can be installed together. That Supervisor must therefore
+offer QUICKAPP service version 1; without it activation fails at stage 3 with
+`3038`.
+
+`.036` has no such service yet and keeps its own ferry registration in
+`src/qjs/ferry.rs`. It wraps the real FrameworkExt application factory and
+Application initializer through RAM virtual-table pointers, then registers the
+resident descriptor into each actual application's native registry. It retains
+the stock host, runtime, manager and application behavior, and answers BUSY
+when another component already replaced the dispatch. Creating an unrelated
+manager from a minimal host does not publish a Feature in those applications.
 
 Measured lifecycle arguments remain native FeaturePrototype/FeatureInstance
 pointers. Their manager and JSValue offsets match the shared lifecycle code.

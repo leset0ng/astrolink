@@ -30,11 +30,11 @@ macro_rules! fw {
 )))]
 #[path = "framework.rs"]
 mod host;
-#[cfg(any(
-    feature = "target-xiaomi-band-10-pro-3-101-036",
-    feature = "target-xiaomi-band-10-pro-3-101-043"
-))]
+#[cfg(feature = "target-xiaomi-band-10-pro-3-101-036")]
 #[path = "ferry.rs"]
+mod host;
+#[cfg(feature = "target-xiaomi-band-10-pro-3-101-043")]
+#[path = "supervisor.rs"]
 mod host;
 #[cfg(feature = "legacy-host")]
 #[path = "legacy.rs"]
@@ -165,9 +165,16 @@ struct State {
     adapter: Option<&'static Adapter>,
     owners: [Owner; OWNER_COUNT],
     next_owner: u32,
-    #[cfg(not(feature = "legacy-host"))]
+    // Only hosts that install their own dispatch hook record it.
+    #[cfg(not(any(
+        feature = "legacy-host",
+        feature = "target-xiaomi-band-10-pro-3-101-043"
+    )))]
     original_dispatch: usize,
-    #[cfg(not(feature = "legacy-host"))]
+    #[cfg(not(any(
+        feature = "legacy-host",
+        feature = "target-xiaomi-band-10-pro-3-101-043"
+    )))]
     hook_id: i32,
 }
 // pthread_mutex_t is initialized by the stock libuv mutex initializer. Storage
@@ -178,9 +185,15 @@ static STATE: Shared<State> = Shared(UnsafeCell::new(State {
     adapter: None,
     owners: [Owner::EMPTY; OWNER_COUNT],
     next_owner: 1,
-    #[cfg(not(feature = "legacy-host"))]
+    #[cfg(not(any(
+        feature = "legacy-host",
+        feature = "target-xiaomi-band-10-pro-3-101-043"
+    )))]
     original_dispatch: 0,
-    #[cfg(not(feature = "legacy-host"))]
+    #[cfg(not(any(
+        feature = "legacy-host",
+        feature = "target-xiaomi-band-10-pro-3-101-043"
+    )))]
     hook_id: -1,
 }));
 struct Guard;
