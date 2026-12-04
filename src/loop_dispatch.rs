@@ -162,10 +162,14 @@ impl PipeWake {
         if copied == 0 {
             Ok(())
         } else {
-            #[cfg(feature = "target-redmi-watch-6-3-100-043")]
+            #[cfg(any(
+                feature = "target-redmi-watch-6-3-100-043",
+                feature = "target-xiaomi-band-10-3-1-28",
+                feature = "target-xiaomi-band-10-3-1-33"
+            ))]
             {
-                // P65 rolls back inode ownership but leaves destination fields.
-                // A retry must not close that unowned, partially copied file.
+                // O66/P65 roll back inode ownership on open failure but leave
+                // destination fields. A retry must not close that unowned file.
                 self.file = [0; 4];
             }
             Err(copied)

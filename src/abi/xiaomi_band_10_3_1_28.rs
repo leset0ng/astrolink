@@ -1,10 +1,10 @@
-//! O66 3.1.28 target under construction. SUPPORTED remains false.
-//! Exact evidence: target pack EVID-O66-ASTROLINK-ABI-001.
-//! Zero address/layout fields below are unresolved and must not be called.
+//! Xiaomi Smart Band 10, exact firmware 3.1.28 (o66tc).
+//! Exact evidence: target pack EVID-O66-ASTROLINK-ABI-001 and EVID-O66-ASTROLINK-ABI-002.
+//! Zero entries for FeatureManagerQjs/adapter-state are unused on this legacy host.
 //! Factory virtual slot does not exist on this older FrameworkExt host.
 use canopus_target_generated as fw;
 
-pub const SUPPORTED: bool = false;
+pub const SUPPORTED: bool = true;
 pub const TARGET_ID: &str = "xiaomi-band-10-3.1.28";
 pub const SIGNATURES: &[(usize, [u8; 12])] = &[
     (

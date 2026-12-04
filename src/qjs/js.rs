@@ -218,12 +218,14 @@ pub(super) unsafe fn free(context: Context, value: Value) {
 pub(super) unsafe fn clear_exception(context: Context) {
     #[cfg(any(
         feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-xiaomi-band-10-3-1-28"
+        feature = "target-xiaomi-band-10-3-1-28",
+        feature = "target-xiaomi-band-10-3-1-33"
     ))]
     let value = abi::qjs_get_exception(context);
     #[cfg(not(any(
         feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-xiaomi-band-10-3-1-28"
+        feature = "target-xiaomi-band-10-3-1-28",
+        feature = "target-xiaomi-band-10-3-1-33"
     )))]
     let value = fw!(
         abi::F_QJS_GET_EXCEPTION,

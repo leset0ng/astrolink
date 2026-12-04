@@ -50,8 +50,8 @@ ASSETS = {'xiaomi-band-11': 'xiaomi-band-11', 'xiaomi-band-9': 'xiaomi-band-9',
           'xiaomi-band-10-pro': 'xiaomi-band-10-pro', 'redmi-watch-6': 'redmi-watch'}
 ASSET_SUFFIXES = ['loader_profile', 'stage1', 'stage2', 'supervisor', 'boot']
 # The installer watchface draws these on its 212x520 panel.
-RUN_BUTTON = (106, 383)
-WAKE = (106, 300)
+RUN_BUTTON = (106, 237)
+WAKE = (106, 30)
 ACTIVE = 13  # CANOPUS_STATE_BOOT_RESIDENT
 CTL = DEFAULT_CTL
 
@@ -198,16 +198,21 @@ def activate(device, target, library, seconds, require_module=True):
     for _cycle in range(2):
         ctl('shutdown', device, check=False)
         ctl('boot', device, '--no-shell')
+        time.sleep(15)
         deadline = time.monotonic() + seconds / 2
         presses = 3
         while time.monotonic() < deadline:
             ctl('tap', device, *WAKE, check=False)
             if presses:
-                # The watchface needs a moment after boot and a tap that lands
-                # before it is interactive is lost, so press Run on a few early
-                # polls only; a running loader must not be restarted.
+                # The watchface needs a moment after waking before accepting
+                # input, and stalls installation if the panel sleeps (5s default
+                # timeout); keep tapping WAKE while the loader finishes.
+                time.sleep(0.8)
                 ctl('tap', device, *RUN_BUTTON, check=False)
                 presses -= 1
+                for _ in range(7):
+                    time.sleep(2.5)
+                    ctl('tap', device, *WAKE, check=False)
             bridge = connect(library, device, BRIDGE, timeout=30)
             try:
                 # The Supervisor answers deviceInfo before its own loop serves
@@ -373,9 +378,10 @@ def main():
 
     if not args.probe:
         return
+    ram_args = ['--ram-log-base', '0x200e0000', '--ram-log-bytes', '131072'] if args.target.startswith('xiaomi-band-10-3.') else []
     subprocess.run([sys.executable, str(HERE / 'mirage-smoke.py'),
                     '--library', str(args.library), '--device', args.device,
-                    '--bridge', str(args.bridge),
+                    '--bridge', str(args.bridge), *ram_args,
                     '--output', f'/tmp/astrolink-{args.device}-probe',
                     'probe', '--quickapp', str(args.probe)], check=False)
     summary = json.loads((Path(f'/tmp/astrolink-{args.device}-probe') / 'summary.json').read_text())

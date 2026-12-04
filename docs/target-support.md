@@ -24,7 +24,8 @@ cannot be silently added or dropped.
 | `redmi-watch-6-3.100.043` | 3.100.043 (P65) | isolated lifecycle probe 18/18; default gated | v49; native loading, scan/advertising and Session recreation/cleanup pass; bidirectional CoC pending; `SUPPORTED = false`; `docs/p65-native-publication.md` |
 | `xiaomi-band-9-3.1.32` | 3.1.32 (N66) | isolated lifecycle probe 18/18; CoC validation pending | Legacy extension, scan/advertising and Session teardown pass; bidirectional LE CoC acceptance is not yet claimed; `docs/legacy-import-contract.md` |
 | `xiaomi-band-9-pro-3.1.190` | 3.1.190 (N67) | not adapted; evidence pending | Its own extracted payload is not an independently analyzed AP. The old sibling-based `feature_runtime_absent` verdict is not retained as evidence of absence |
-| `xiaomi-band-10-3.1.28` | 3.1.28 (O66) | static recovery; validation stopped by request | ABI evidence retained; no installation or runtime validation; `SUPPORTED = false` |
+| `xiaomi-band-10-3.1.28` | 3.1.28 (O66) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Static ABI verified against `vela_ap.bin`; Mirage `o66` probe passed 18/18 checks (`Feature` loading, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/legacy-import-contract.md` |
+| `xiaomi-band-10-3.1.33` | 3.1.33 (O66) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Static ABI verified against `vela_ap.bin`; Mirage `o66` probe passed 18/18 checks (`Feature` loading, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/legacy-import-contract.md` |
 
 The legacy rows are feasible recovery targets, not completed adaptations.
 Their images do not contain the newer `FeatureManagerQjs` implementation, but
@@ -50,8 +51,11 @@ that share one group. After leaving the scheduler critical section it holds the
 recovered filelist mutex, revalidates both 24-byte slots and calls native
 two-argument `file_dup2`. N66 wakeups preserve the pending-word protocol but
 write that retained file directly; calling `uv_async_send` would incorrectly
-resolve the numeric fd in the producer's group. Legacy O66/P65 activation is
-rejected by their `SUPPORTED = false` gate before any firmware access.
+resolve the numeric fd in the producer's group. Legacy P65 activation is
+rejected by its `SUPPORTED = false` gate before any firmware access; O66
+(`3.1.28` and `3.1.33`) both set `SUPPORTED = true` and passed the 18/18
+isolated lifecycle probe on Mirage (`o66`), with bidirectional LE CoC peer
+validation still pending.
 
 The N66 lifecycle probe passed all 18 checks on the isolated 3.1.32 device,
 including scan/advertising start, stop and idempotent stop, plus Session close

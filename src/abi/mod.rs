@@ -84,6 +84,9 @@ mod redmi_watch_6_3_100_043;
 #[cfg(feature = "target-xiaomi-band-10-3-1-28")]
 #[path = "xiaomi_band_10_3_1_28.rs"]
 mod xiaomi_band_10_3_1_28;
+#[cfg(feature = "target-xiaomi-band-10-3-1-33")]
+#[path = "xiaomi_band_10_3_1_33.rs"]
+mod xiaomi_band_10_3_1_33;
 #[cfg(feature = "target-xiaomi-band-10-pro-3-101-036")]
 #[path = "xiaomi_band_10_pro_3_101_036.rs"]
 mod xiaomi_band_10_pro_3_101_036;
@@ -110,6 +113,8 @@ mod xiaomi_band_9_pro_3_1_190;
 pub use redmi_watch_6_3_100_043::*;
 #[cfg(feature = "target-xiaomi-band-10-3-1-28")]
 pub use xiaomi_band_10_3_1_28::*;
+#[cfg(feature = "target-xiaomi-band-10-3-1-33")]
+pub use xiaomi_band_10_3_1_33::*;
 #[cfg(feature = "target-xiaomi-band-10-pro-3-101-036")]
 pub use xiaomi_band_10_pro_3_101_036::*;
 #[cfg(feature = "target-xiaomi-band-10-pro-3-101-043")]
