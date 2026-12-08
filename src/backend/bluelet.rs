@@ -26,22 +26,19 @@ struct GapPipe(UnsafeCell<crate::loop_dispatch::PipeWake>);
 unsafe impl Sync for GapPipe {}
 static GAP_PIPE: GapPipe = GapPipe(UnsafeCell::new(crate::loop_dispatch::PipeWake::EMPTY));
 static NEXT_REQUEST: AtomicU32 = AtomicU32::new(1);
-#[cfg(any(
-    feature = "target-xiaomi-band-9-3-1-32",
-    feature = "target-redmi-watch-6-3-100-043"
-))]
+#[cfg(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043"))]
 static GAP_WAKE_STATE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 extern "C" fn adapter_state_changed(_: usize, _: i32) {}
 // Only state changes are needed. Pairing and connection callbacks stay stock.
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 #[repr(C)]
 struct AdapterCallbacks {
     state: Option<extern "C" fn(usize, i32)>,
     reserved: [Option<unsafe extern "C" fn()>; 15],
 }
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 static ADAPTER_CALLBACKS: AdapterCallbacks = AdapterCallbacks {
     state: Some(adapter_state_changed),
     reserved: [None; 15],
@@ -138,7 +135,7 @@ unsafe fn pointer(address: usize) -> usize {
     ptr::read_volatile(address as *const usize)
 }
 fn emit(event: Event<'_>) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         crate::qjs::trace(330);
     }
@@ -272,7 +269,7 @@ pub fn acquire(id: SessionId) -> Result<Service, Error> {
 /// Run by the Supervisor background timer on the Bluetooth owner task.
 /// The owner stays alive during this synchronous capture, which holds its
 /// filelist lock; no foreign task descriptor table is ever consulted.
-#[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+#[cfg(feature = "legacy-btm-gap")]
 pub(crate) unsafe fn prepare_gap_wake() {
     crate::qjs::trace(60);
     if GAP_WAKE_STATE.load(Ordering::Acquire) == 1 {
@@ -335,7 +332,7 @@ pub fn ensure_client() -> Result<(), Error> {
     if client_ready() {
         return Ok(());
     }
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         prepare_gap_wake();
     }
@@ -359,25 +356,25 @@ pub fn ensure_client() -> Result<(), Error> {
         // loop. Creating a second client would duplicate the IPC identity and
         // can block while starting another loop. We only add our own callback
         // registration; the stock callback table remains untouched.
-        #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+        #[cfg(not(feature = "legacy-btm-gap"))]
         let client = unsafe { pointer(abi::D_ADAPTER_INSTANCE) };
         // Legacy GAP owner zero is a valid registered client, not a null IPC
         // pointer. CLIENT stores one as its published sentinel on this target;
         // adapter() translates it back to the native owner before calls.
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         let client = 0usize;
-        #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+        #[cfg(not(feature = "legacy-btm-gap"))]
         if client == 0 {
             return Err(Error::NotReady);
         }
-        #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+        #[cfg(not(feature = "legacy-btm-gap"))]
         let business_loop = unsafe { pointer(client + abi::ADAPTER_LOOP) };
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         let business_loop = unsafe { abi::gap_loop() };
         if business_loop == 0 {
             return Err(Error::NotReady);
         }
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         {
             // The first Supervisor owner tick captures this pipe on its task.
             let wake = GAP_WAKE_STATE.load(Ordering::Acquire);
@@ -388,17 +385,14 @@ pub fn ensure_client() -> Result<(), Error> {
                 return Err(Error::NotReady);
             }
         }
-        #[cfg(not(any(
-            feature = "target-xiaomi-band-9-3-1-32",
-            feature = "target-redmi-watch-6-3-100-043"
-        )))]
+        #[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
         unsafe {
             (*GAP_PIPE.0.get())
                 .capture_default_loop(business_loop)
                 .map_err(Error::Backend)?;
         }
         if ADAPTER_REGISTERED.load(Ordering::Acquire) == 0 {
-            #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+            #[cfg(not(feature = "legacy-btm-gap"))]
             let registration = unsafe {
                 fw!(
                     abi::F_ADAPTER_REGISTER,
@@ -407,7 +401,7 @@ pub fn ensure_client() -> Result<(), Error> {
                     (&ADAPTER_CALLBACKS as *const AdapterCallbacks).cast()
                 )
             };
-            #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+            #[cfg(feature = "legacy-btm-gap")]
             let registration = unsafe {
                 crate::qjs::trace(66);
                 let status = abi::gap_register(client, abi::gap_owner_callbacks(client));
@@ -423,7 +417,7 @@ pub fn ensure_client() -> Result<(), Error> {
             }
             ADAPTER_REGISTERED.store(registration, Ordering::Release);
         }
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         let client = 1usize;
         match CLIENT.compare_exchange(0, client, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => {}
@@ -445,7 +439,7 @@ fn adapter() -> Result<usize, Error> {
     if adapter == 0 {
         return Err(Error::Busy);
     }
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     {
         if unsafe { abi::gap_ready() } {
             Ok(0)
@@ -453,7 +447,7 @@ fn adapter() -> Result<usize, Error> {
             Err(Error::NotReady)
         }
     }
-    #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+    #[cfg(not(feature = "legacy-btm-gap"))]
     {
         let state = unsafe {
             fw!(
@@ -520,18 +514,18 @@ fn start_scan_owner(service: Service) -> Result<(), Error> {
             (&SCAN_CALLBACKS[service.slot as usize] as *const ScanCallbacks).cast(),
         )
     };
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     crate::activation_detail(301);
     if handle == 0 {
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         crate::activation_detail(302);
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         let error = unsafe { abi::take_gap_error() };
-        #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+        #[cfg(not(feature = "legacy-btm-gap"))]
         let error = Error::Busy;
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         state.scan.store(0, Ordering::Release);
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         crate::activation_detail(302);
         unsafe {
             crate::qjs::trace(210);
@@ -564,10 +558,7 @@ fn stop_scan_owner(service: Service) -> Result<(), Error> {
         return Ok(());
     }
     let adapter = CLIENT.load(Ordering::Acquire);
-    #[cfg(not(any(
-        feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-redmi-watch-6-3-100-043"
-    )))]
+    #[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
     let result = unsafe {
         fw!(
             abi::F_SCAN_STOP,
@@ -576,10 +567,7 @@ fn stop_scan_owner(service: Service) -> Result<(), Error> {
             handle
         )
     };
-    #[cfg(any(
-        feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-redmi-watch-6-3-100-043"
-    ))]
+    #[cfg(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043"))]
     let result = unsafe { abi::stop_scan(adapter, handle) };
     if result != 0 {
         state.scan_stopping.store(0, Ordering::Release);
@@ -588,7 +576,7 @@ fn stop_scan_owner(service: Service) -> Result<(), Error> {
     Ok(())
 }
 fn start_advertising_owner(service: Service, data: &[u8]) -> Result<(), Error> {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         crate::qjs::trace(350);
     }
@@ -598,7 +586,7 @@ fn start_advertising_owner(service: Service, data: &[u8]) -> Result<(), Error> {
     }
     let state = valid(service, false)?;
     if state.psm.load(Ordering::Acquire) == 0 {
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         unsafe {
             crate::qjs::trace(351);
         }
@@ -615,7 +603,7 @@ fn start_advertising_owner(service: Service, data: &[u8]) -> Result<(), Error> {
     params[abi::ADV_PARAM_TX_POWER] = 0xf6; // tx power -10dBm, same stock payment/unlock policy
     let interval = abi::ADV_PARAM_INTERVAL;
     params[interval..interval + 4].copy_from_slice(&320u32.to_le_bytes()); // 200ms at 0.625ms units
-    #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+    #[cfg(not(feature = "legacy-btm-gap"))]
     let handle = unsafe {
         fw!(
             abi::F_ADVERTISING_CREATE,
@@ -637,7 +625,7 @@ fn start_advertising_owner(service: Service, data: &[u8]) -> Result<(), Error> {
             &ADV_CALLBACKS[service.slot as usize]
         )
     };
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     let handle = unsafe {
         abi::create_advertising(
             adapter,
@@ -672,14 +660,11 @@ fn stop_advertising_owner(service: Service) -> Result<(), Error> {
     if state.adv_stopping.swap(1, Ordering::AcqRel) != 0 {
         return Ok(());
     }
-    #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+    #[cfg(not(feature = "legacy-btm-gap"))]
     let adapter = CLIENT.load(Ordering::Acquire);
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     let adapter = 0usize;
-    #[cfg(not(any(
-        feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-redmi-watch-6-3-100-043"
-    )))]
+    #[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
     let result = unsafe {
         fw!(
             abi::F_ADVERTISING_STOP,
@@ -688,10 +673,7 @@ fn stop_advertising_owner(service: Service) -> Result<(), Error> {
             handle
         )
     };
-    #[cfg(any(
-        feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-redmi-watch-6-3-100-043"
-    ))]
+    #[cfg(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043"))]
     let result = unsafe { abi::stop_advertising(adapter, handle) };
     if result != 0 {
         state.adv_stopping.store(0, Ordering::Release);
@@ -715,19 +697,19 @@ struct AdvCallbacks {
     stopped: extern "C" fn(usize, u8),
 }
 fn scan_report(index: usize, handle: usize, report: *const u8) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         crate::qjs::trace(371);
     }
     if STATE[index].scan.load(Ordering::Acquire) != handle {
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         unsafe {
             crate::qjs::trace(372);
         }
         return;
     }
     if report.is_null() || STATE[index].closing.load(Ordering::Acquire) != 0 {
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         unsafe {
             crate::qjs::trace(373);
         }
@@ -736,11 +718,11 @@ fn scan_report(index: usize, handle: usize, report: *const u8) {
     unsafe {
         let len = *report.add(abi::SCAN_REPORT_LENGTH) as usize;
         if len > 31 {
-            #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+            #[cfg(feature = "legacy-btm-gap")]
             crate::qjs::trace(374);
             return;
         }
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         crate::qjs::trace(375);
         let mut address = [0; 6];
         ptr::copy_nonoverlapping(
@@ -761,7 +743,7 @@ fn scan_report(index: usize, handle: usize, report: *const u8) {
     }
 }
 fn scan_started(index: usize, handle: usize, status: u8) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     crate::activation_detail(310 + status as i32);
     let state = &STATE[index];
     let expected = state.scan.load(Ordering::Acquire);
@@ -781,7 +763,7 @@ fn scan_started(index: usize, handle: usize, status: u8) {
     retire(index);
 }
 fn scan_stopped(index: usize) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     crate::activation_detail(320);
     STATE[index].scan.store(0, Ordering::Release);
     STATE[index].scan_stopping.store(0, Ordering::Release);
@@ -1041,11 +1023,11 @@ fn enqueue(service: Service, action: Action, bytes: &[u8]) -> Result<(), Error> 
         let business_loop = if client == 0 {
             0
         } else {
-            #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+            #[cfg(not(feature = "legacy-btm-gap"))]
             {
                 unsafe { pointer(client + abi::ADAPTER_LOOP) }
             }
-            #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+            #[cfg(feature = "legacy-btm-gap")]
             {
                 unsafe { abi::gap_loop() }
             }
@@ -1219,7 +1201,7 @@ pub fn close(service: Service) -> Result<(), Error> {
 }
 extern "C" fn gap_prepare(_: *mut Work) {}
 extern "C" fn gap_done(work: *mut Work, status: i32) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         crate::qjs::trace(300);
     }
@@ -1228,7 +1210,7 @@ extern "C" fn gap_done(work: *mut Work, status: i32) {
     }
     unsafe {
         let service = (*work).service;
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         crate::qjs::trace(300);
         let stopping = matches!((*work).action, Action::StopScan | Action::StopAdvertising);
         let result = if status != 0 {
@@ -1436,7 +1418,7 @@ unsafe fn perform(owner: usize, work: &Work) -> Result<(), Error> {
         Action::StartScan => start_scan_owner(work.service)?,
         Action::StopScan => stop_scan_owner(work.service)?,
         Action::StartAdvertising { length } => {
-            #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+            #[cfg(feature = "legacy-btm-gap")]
             crate::qjs::trace(349);
             start_advertising_owner(work.service, &work.data[..length as usize])?
         }

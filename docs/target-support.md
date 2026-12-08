@@ -23,7 +23,7 @@ cannot be silently added or dropped.
 | `xiaomi-band-10-pro-3.101.036` | 3.101.036 (P67) | adapted, independent emulator probe 18/18 | v42; exact-image L2 backend, CLI install/activation and native lifecycle passed; CoC peer run pending |
 | `redmi-watch-6-3.100.043` | 3.100.043 (P65) | isolated lifecycle probe 18/18; default gated | v49; native loading, scan/advertising and Session recreation/cleanup pass; bidirectional CoC pending; `SUPPORTED = false`; `docs/p65-native-publication.md` |
 | `xiaomi-band-9-3.1.32` | 3.1.32 (N66) | isolated lifecycle probe 18/18; CoC validation pending | Legacy extension, scan/advertising and Session teardown pass; bidirectional LE CoC acceptance is not yet claimed; `docs/legacy-import-contract.md` |
-| `xiaomi-band-9-pro-3.1.190` | 3.1.190 (N67) | not adapted; evidence pending | Its own extracted payload is not an independently analyzed AP. The old sibling-based `feature_runtime_absent` verdict is not retained as evidence of absence |
+| `xiaomi-band-9-pro-3.1.190` | 3.1.190 (N67) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Verified against extracted `vela_ap.bin`; differs from N66 on `LEGACY_APPLICATION_DESTROY_SLOT = 8`; Mirage `n67` probe passed 18/18 checks (`Feature` load, capabilities, 64B/65B bounds, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/n67-3.1.190-recovery.md` |
 | `xiaomi-band-10-3.1.28` | 3.1.28 (O66) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Static ABI verified against `vela_ap.bin`; Mirage `o66` probe passed 18/18 checks (`Feature` loading, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/legacy-import-contract.md` |
 | `xiaomi-band-10-3.1.33` | 3.1.33 (O66) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Static ABI verified against `vela_ap.bin`; Mirage `o66` probe passed 18/18 checks (`Feature` loading, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/legacy-import-contract.md` |
 
@@ -63,6 +63,19 @@ and reconstruction. The legacy GAP owner register reads its owner through the
 second argument and accepts the raw callback table as the third; this is not
 the newer IPC client shape. Bidirectional CoC acceptance remains a separate
 gate and is not inferred from that lifecycle result.
+
+N67 (`xiaomi-band-9-pro-3.1.190`) shares N66's `legacy-btm-gap` host model
+(Bluelet BTM/BTS GAP, LE CoC owner handlers, NuttX borrowed-file capture,
+pending-only `libuv`, and `@aiot/core` legacy Ferry host), except that
+`ferry::Application` teardown lives at vtable slot 8 (`0x0c3e5d31`, called via
+`*(_DWORD *)app + 32` in `__runApplicationExt`) rather than N66's slot 19. Its
+isolated Mirage `n67` probe passed all 18 checks (native `Feature` loading,
+capabilities `supported: true, maxLinks: 16, maxServiceIdBytes: 64,
+maxAdvertisingDataBytes: 8`, service-id bounds, scan/advertising start/stop and
+idempotent stop, and repeated `Session` close/rebuild), recorded in guest
+`/log/tmp.log` (`[AstrolinkProbe]` sequence 2..37) and rendered on screen;
+bidirectional LE CoC peer acceptance remains pending. See
+`docs/n67-3.1.190-recovery.md`.
 
 ## P67 native integration
 

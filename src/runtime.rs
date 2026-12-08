@@ -1018,7 +1018,7 @@ fn apply_event(
     incoming
 }
 fn receive(event: backend::Event<'_>) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     unsafe {
         qjs::trace(340);
     }
@@ -1372,11 +1372,7 @@ unsafe extern "C" fn timeout_tick(ctx: *const ContextV1, _: i32, _: *mut c_void)
         runtime.engine.tick(runtime.now);
         runtime.collect_core_events();
     });
-    #[cfg(all(
-        feature = "device",
-        target_arch = "arm",
-        feature = "target-xiaomi-band-9-3-1-32"
-    ))]
+    #[cfg(all(feature = "device", target_arch = "arm", feature = "legacy-btm-gap"))]
     backend::prepare_gap_wake();
     // The Supervisor's ordinary background task is allowed to issue GAP IPC.
     // This timer supplies deadlines and retries resources held during shutdown;

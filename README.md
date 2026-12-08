@@ -100,7 +100,7 @@ firmware version. A firmware that is not adapted still loads the module, but
 | Xiaomi Smart Band 11 | 4.100.139 | Builds, no runtime result |
 | Xiaomi Smart Band 10 | 3.1.28 | Lifecycle validated, connections not yet tested |
 | Xiaomi Smart Band 10 | 3.1.33 | Lifecycle validated, connections not yet tested |
-| Xiaomi Smart Band 9 Pro | 3.1.190 | Not supported |
+| Xiaomi Smart Band 9 Pro | 3.1.190 | Lifecycle validated (Mirage 18/18), connections not yet tested |
 
 "Lifecycle" is an 18-check probe covering Feature loading, scanning,
 advertising and Session teardown. Details are in

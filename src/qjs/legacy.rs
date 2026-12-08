@@ -195,11 +195,11 @@ unsafe extern "C" fn initialize_extension(context: Context, module: usize) {
 }
 
 unsafe extern "C" fn export_extension(context: Context, module: usize) {
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     if abi::legacy_declare(context, module, c"canopusAstrolink".as_ptr().cast()) < 0 {
         clear_exception(context);
     }
-    #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+    #[cfg(not(feature = "legacy-btm-gap"))]
     let _ = (context, module);
 }
 

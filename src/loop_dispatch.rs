@@ -1,13 +1,13 @@
 //! libuv wake bridge across NuttX task-group fd tables.
 //! Firmware addresses and structure offsets come from `crate::abi`.
 use crate::abi;
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 use core::mem;
 use core::sync::atomic::{AtomicU32, Ordering};
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 use core::{ffi::c_void, ptr};
 
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 macro_rules! fw {
     ($address:expr, $ty:ty) => {
         mem::transmute::<usize, $ty>($address | 1)
@@ -21,7 +21,7 @@ pub(crate) struct PipeWake {
     file: [u64; 4],
     open: bool,
 }
-#[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+#[cfg(feature = "legacy-btm-gap")]
 #[path = "n66_file_capture.rs"]
 mod n66_capture;
 
@@ -37,7 +37,7 @@ impl PipeWake {
         if self.open {
             return Ok(());
         }
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         {
             let result = n66_capture::capture_current(self.file.as_mut_ptr().cast(), loop_pointer);
             self.open = result == 0;
@@ -77,10 +77,7 @@ impl PipeWake {
             }
             result
         }
-        #[cfg(not(any(
-            feature = "target-xiaomi-band-9-3-1-32",
-            feature = "target-redmi-watch-6-3-100-043"
-        )))]
+        #[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
         {
             let fd = ptr::read_unaligned((loop_pointer + abi::LOOP_WRITE_FD) as *const i32);
             let mut source = ptr::null_mut::<c_void>();
@@ -98,7 +95,7 @@ impl PipeWake {
     }
 
     /// Resolve N66's process-lifetime btservice file table by pipe identity.
-    #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+    #[cfg(feature = "legacy-btm-gap")]
     pub(crate) unsafe fn capture_btservice(&mut self, loop_pointer: usize) -> Result<(), i32> {
         if self.open {
             return Ok(());
@@ -114,10 +111,7 @@ impl PipeWake {
 
     /// Resolve a process-lifetime default loop by its owning task's TLS
     /// identity, not by the caller's fd table or a fixed PID.
-    #[cfg(not(any(
-        feature = "target-xiaomi-band-9-3-1-32",
-        feature = "target-redmi-watch-6-3-100-043"
-    )))]
+    #[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
     pub(crate) unsafe fn capture_default_loop(&mut self, loop_pointer: usize) -> Result<(), i32> {
         if self.open {
             return Ok(());
@@ -152,7 +146,7 @@ impl PipeWake {
     }
 
     /// `source` must be pinned by its owning filelist reference for this call.
-    #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+    #[cfg(not(feature = "legacy-btm-gap"))]
     pub(crate) unsafe fn duplicate(&mut self, source: *mut c_void) -> Result<(), i32> {
         let copied = fw!(
             abi::F_FILE_DUP3,
@@ -179,9 +173,9 @@ impl PipeWake {
     pub(crate) unsafe fn close(&mut self) {
         if self.open {
             self.open = false;
-            #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+            #[cfg(feature = "legacy-btm-gap")]
             n66_capture::release_owned(self.file.as_mut_ptr().cast());
-            #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+            #[cfg(not(feature = "legacy-btm-gap"))]
             fw!(abi::F_FILE_CLOSE, unsafe extern "C" fn(*mut c_void) -> i32)(
                 self.file.as_mut_ptr().cast(),
             );
@@ -194,7 +188,7 @@ impl PipeWake {
         if !self.open || handle.is_null() {
             return -9;
         }
-        #[cfg(feature = "target-xiaomi-band-9-3-1-32")]
+        #[cfg(feature = "legacy-btm-gap")]
         {
             // N66 has only the pending flag, no busy counter. Preserve that
             // protocol, but never let uv_async_send resolve the target fd in
@@ -217,7 +211,7 @@ impl PipeWake {
             }
             result
         }
-        #[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+        #[cfg(not(feature = "legacy-btm-gap"))]
         {
             let busy = &*handle.add(abi::ASYNC_BUSY_WORD).cast::<AtomicU32>();
             let pending = &*handle.add(abi::ASYNC_PENDING_WORD).cast::<AtomicU32>();
@@ -247,31 +241,22 @@ impl PipeWake {
     }
 }
 
-#[cfg(not(any(
-    feature = "target-xiaomi-band-9-3-1-32",
-    feature = "target-redmi-watch-6-3-100-043"
-)))]
+#[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
 struct Lookup {
     loop_pointer: usize,
     key: u32,
     read: *mut c_void,
     write: *mut c_void,
 }
-#[cfg(not(any(
-    feature = "target-xiaomi-band-9-3-1-32",
-    feature = "target-redmi-watch-6-3-100-043"
-)))]
+#[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
 fn ram_pointer(address: usize) -> bool {
     (0x20000000..0x40000000).contains(&address) && address & 3 == 0
 }
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 unsafe fn word(address: usize) -> usize {
     ptr::read_unaligned(address as *const usize)
 }
-#[cfg(not(any(
-    feature = "target-xiaomi-band-9-3-1-32",
-    feature = "target-redmi-watch-6-3-100-043"
-)))]
+#[cfg(not(any(feature = "legacy-btm-gap", feature = "target-redmi-watch-6-3-100-043")))]
 unsafe extern "C" fn find_loop_files(tcb: usize, lookup: *mut Lookup) {
     let lookup = &mut *lookup;
     if !lookup.read.is_null() || !lookup.write.is_null() || tcb == 0 {
@@ -310,7 +295,7 @@ unsafe extern "C" fn find_loop_files(tcb: usize, lookup: *mut Lookup) {
         unsafe extern "C" fn(usize, i32) -> *mut c_void
     )(filelist, write_fd);
 }
-#[cfg(not(feature = "target-xiaomi-band-9-3-1-32"))]
+#[cfg(not(feature = "legacy-btm-gap"))]
 unsafe fn pipe_pair(read: *mut c_void, write: *mut c_void) -> bool {
     if read.is_null() || write.is_null() {
         return false;
