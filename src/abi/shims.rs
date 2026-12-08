@@ -886,11 +886,16 @@ macro_rules! abi_legacy_btm_shims {
             }
             let state = SCANS[INDEX].0.get();
             let native_slot = core::ptr::read_unaligned(handle as *const usize);
-            let generation = core::ptr::read_unaligned((handle + 4) as *const u32);
-            if native_slot != state as usize || generation != (*state).generation {
+            // `handle + 4` in btm_lescan_hdl_t holds the Bluelet scanner_id (u8),
+            // never our generation token. Match against the live slot pointer and
+            // take the generation from `*state`.
+            if native_slot != state as usize
+                || (*state).native != handle
+                || (*state).common.is_null()
+            {
                 return None;
             }
-            Some((state as usize, (*state).common.cast(), generation))
+            Some((state as usize, (*state).common.cast(), (*state).generation))
         }
 
         extern "C" fn scan_report_legacy<const INDEX: usize>(handle: usize, report: *const u8) {
@@ -913,7 +918,9 @@ macro_rules! abi_legacy_btm_shims {
                     (callbacks.started)(INDEX | (generation as usize) << 8, status);
                 }
                 // BTM frees the native handle and clears the caller slot only after
-                // this callback returns. Do not reuse state from inside this callback.
+                // this callback returns. Clear our callback pointer now so no late
+                // report can re-enter it, and do not touch `native` here.
+                (*SCANS[INDEX].0.get()).common = core::ptr::null();
             }
         }
 
@@ -936,6 +943,7 @@ macro_rules! abi_legacy_btm_shims {
                 if let Some(callbacks) = callbacks.as_ref() {
                     (callbacks.stopped)(INDEX | (generation as usize) << 8);
                 }
+                (*SCANS[INDEX].0.get()).common = core::ptr::null();
             }
         }
 
@@ -955,20 +963,20 @@ macro_rules! abi_legacy_btm_shims {
             (*state).generation = generation;
             (*state).common = callbacks;
             (*state).native = 1;
-            let settings = [
-                0x90, 0x01, 0x68, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-            ];
-            let filter = [0u8; 6];
+            // btm_lescan_start(out_handle, filter, settings, callbacks):
+            // null filter disables MAC/data filtering (matching stock app_lescan_start),
+            // settings holds [u32 interval (400), u32 window (360), u8 phy (0) | u8 active_type (1) << 8].
+            let settings: [u32; 3] = [400, 360, 0x0100];
             let start: unsafe extern "C" fn(
                 *mut usize,
                 *const u8,
-                *const u8,
+                *const u32,
                 *const LegacyScanCallbacks,
             ) -> i32 = core::mem::transmute(F_LEGACY_SCAN_START | 1);
             let result = start(
                 &mut (*state).native,
+                core::ptr::null(),
                 settings.as_ptr(),
-                filter.as_ptr(),
                 (&raw const (*state).callbacks).cast::<LegacyScanCallbacks>(),
             );
             LAST_GAP_ERROR.store(result, core::sync::atomic::Ordering::Release);
@@ -1030,11 +1038,16 @@ macro_rules! abi_legacy_btm_shims {
             if index < 4 {
                 let state = SCANS[index].0.get();
                 if (*state).generation == generation {
-                    let native = core::ptr::read_unaligned((*state).native as *const usize);
-                    if native != 0 {
+                    // `(*state).native` already holds the BTM heap handle `*mut btm_lescan_hdl_t`.
+                    let native = (*state).native;
+                    if native > 1 {
                         let stop: unsafe extern "C" fn(usize) -> i32 =
                             core::mem::transmute(F_LEGACY_SCAN_STOP | 1);
-                        return stop(native);
+                        let result = stop(native);
+                        if result != 0 {
+                            (*state).common = core::ptr::null();
+                        }
+                        return result;
                     }
                 }
             }
@@ -1126,14 +1139,12 @@ macro_rules! abi_legacy_btm_shims {
             let state = ADVERTISEMENTS[index].0.get();
             let generation = (*state).generation.wrapping_add(1).max(1);
             let mut request = [0u8; 48];
-            request[0] = 4;
-            request[4] = 8;
-            core::ptr::write_unaligned(request.as_mut_ptr().add(8).cast::<u32>(), 1600);
-            core::ptr::write_unaligned(request.as_mut_ptr().add(12).cast::<u16>(), 10);
-            core::ptr::write_unaligned(request.as_mut_ptr().add(16).cast::<u16>(), 30);
+            // Offset +4 is adv_type (5 = connectable+scannable legacy ADV_IND),
+            // +20 is u32 interval (320 = 200ms), +24 is tx_power (-10 dBm = 0xf6),
+            // +28 is u16 adv_len, +32 is adv_data pointer.
+            request[4] = 5;
             core::ptr::write_unaligned(request.as_mut_ptr().add(20).cast::<u32>(), 320);
-            request[21] = 0xf6;
-            request[24] = 0;
+            request[24] = 0xf6;
             core::ptr::write_unaligned(request.as_mut_ptr().add(28).cast::<u16>(), length as u16);
             core::ptr::write_unaligned(
                 request.as_mut_ptr().add(32).cast::<u32>(),
