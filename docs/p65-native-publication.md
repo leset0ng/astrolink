@@ -231,3 +231,10 @@ This establishes isolated emulator lifecycle/GAP acceptance. Bidirectional
 CoC, HELLO/SDU exchange and physical-radio acceptance remain unvalidated.
 `SUPPORTED=false` and target-pack restricted/PENDING remain unchanged.
 Machine-readable results are retained in `docs/evidence/p65-v49-validation.json`.
+
+## Subsequent physical-device validation
+
+The `SUPPORTED=false` status above describes the v49 emulator snapshot.
+A later QuickApp test on Redmi Watch 6 (3.100.043) and Xiaomi Smart Band 11
+confirmed BLE messaging and successful reconnection after disconnecting.
+P65 now defaults to `SUPPORTED=true`.
