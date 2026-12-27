@@ -1,8 +1,7 @@
 //! Redmi Watch 6, exact firmware 3.100.043 (P65).
-//! Legacy native-extension integration. GAP/CoC and owner-task plumbing are
-//! statically recovered; runtime acceptance remains gated by SUPPORTED.
+//! Legacy native-extension integration, GAP/CoC and owner-task plumbing.
 
-pub const SUPPORTED: bool = false;
+pub const SUPPORTED: bool = true;
 pub const TARGET_ID: &str = "redmi-watch-6-3.100.043";
 
 /// Entry bytes of `ble_advertising_start`, `ble_scan_start`, `bt_queue_external`

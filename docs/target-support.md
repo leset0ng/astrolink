@@ -22,7 +22,7 @@ cannot be silently added or dropped.
 | `xiaomi-band-11-4.100.211` | 4.100.211 (Q66) | adapted, physical-device BLE peer tested | Audited against exact `.211` `vela_ap.bin`; verified on real hardware (module install, resident activation, BLE discovery and bidirectional peer messaging); `docs/target-211-recovery.md` |
 | `xiaomi-band-10-pro-3.101.043` | 3.101.043 (P67) | adapted, emulator probe 18/18 and both CoC roles | v42; real LE/HELLO, 0/1/511/512-byte SDUs, byte-verified replies and cleanup; `docs/p67-runtime-validation.md` |
 | `xiaomi-band-10-pro-3.101.036` | 3.101.036 (P67) | adapted, independent emulator probe 18/18 | v42; exact-image L2 backend, CLI install/activation and native lifecycle passed; CoC peer run pending |
-| `redmi-watch-6-3.100.043` | 3.100.043 (P65) | isolated lifecycle probe 18/18; default gated | v49; native loading, scan/advertising and Session recreation/cleanup pass; bidirectional CoC pending; `SUPPORTED = false`; `docs/p65-native-publication.md` |
+| `redmi-watch-6-3.100.043` | 3.100.043 (P65) | adapted, lifecycle probe 18/18 and physical-device BLE messaging | v49 lifecycle (scan/advertising, Session recreation/cleanup) plus physical-device BLE QuickApp messaging and disconnect/reconnect with Xiaomi Smart Band 11; `SUPPORTED = true`; `docs/p65-native-publication.md` |
 | `xiaomi-band-9-3.1.32` | 3.1.32 (N66) | isolated lifecycle probe 18/18; CoC validation pending | Legacy extension, scan/advertising and Session teardown pass; bidirectional LE CoC acceptance is not yet claimed; `docs/legacy-import-contract.md` |
 | `xiaomi-band-9-pro-3.1.190` | 3.1.190 (N67) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Verified against extracted `vela_ap.bin`; differs from N66 on `LEGACY_APPLICATION_DESTROY_SLOT = 8`; Mirage `n67` probe passed 18/18 checks (`Feature` load, capabilities, 64B/65B bounds, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/n67-3.1.190-recovery.md` |
 | `xiaomi-band-10-3.1.28` | 3.1.28 (O66) | isolated lifecycle probe 18/18 (Mirage); CoC validation pending | Static ABI verified against `vela_ap.bin`; Mirage `o66` probe passed 18/18 checks (`Feature` loading, scan/advertising, `Session` teardown); bidirectional LE CoC peer test pending; `docs/legacy-import-contract.md` |
@@ -52,11 +52,11 @@ that share one group. After leaving the scheduler critical section it holds the
 recovered filelist mutex, revalidates both 24-byte slots and calls native
 two-argument `file_dup2`. N66 wakeups preserve the pending-word protocol but
 write that retained file directly; calling `uv_async_send` would incorrectly
-resolve the numeric fd in the producer's group. Legacy P65 activation is
-rejected by its `SUPPORTED = false` gate before any firmware access; O66
-(`3.1.28` and `3.1.33`) both set `SUPPORTED = true` and passed the 18/18
-isolated lifecycle probe on Mirage (`o66`), with bidirectional LE CoC peer
-validation still pending.
+resolve the numeric fd in the producer's group. P65 (`3.100.043`) enables
+`SUPPORTED = true` following Mirage 18/18 lifecycle validation and physical-device
+BLE QuickApp messaging with Xiaomi Smart Band 11; O66 (`3.1.28` and `3.1.33`)
+both set `SUPPORTED = true` and passed the 18/18 isolated lifecycle probe on
+Mirage (`o66`), with bidirectional LE CoC peer validation still pending.
 
 The N66 lifecycle probe passed all 18 checks on the isolated 3.1.32 device,
 including scan/advertising start, stop and idempotent stop, plus Session close
