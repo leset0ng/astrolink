@@ -1,0 +1,27 @@
+name: import-rw6-face
+on:
+  push:
+    branches: [rw6-standalone-src]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: rw6-standalone-src
+      - name: Decode and force-add ignored face binary
+        run: |
+          set -euo pipefail
+          cat .github/tmp-bin2/part-*.b64 | base64 -d > /tmp/AstroLink.face
+          test "$(stat -c%s /tmp/AstroLink.face)" -eq 187712
+          echo "sha256: $(sha256sum /tmp/AstroLink.face | cut -d' ' -f1)"
+          mkdir -p contrib/rw6-standalone/face-luadev/bin
+          cp /tmp/AstroLink.face contrib/rw6-standalone/face-luadev/bin/AstroLink.face
+          git rm -r -q .github/tmp-bin2 .github/workflows/import-rw6-face.yml
+          git add -f contrib/rw6-standalone/face-luadev/bin/AstroLink.face
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --quiet || git commit -m 'chore: import ignored RW6 face binary'
+          git push origin HEAD:rw6-standalone-src
