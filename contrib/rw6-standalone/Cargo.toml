@@ -1,0 +1,21 @@
+[package]
+name = "p65_astrolink"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+# 与 chaos 的 astrolink 源码保持同一组 feature 名，代码零改动复用
+alink-full = []
+alink-arm = ["alink-full"]
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
