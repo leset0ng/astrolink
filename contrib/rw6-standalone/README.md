@@ -1,8 +1,8 @@
 # AstroLink 独立可编译移植源码（Redmi Watch 6 / p65 3.100.043）
 
-本源码包是从 Chaos 移植工程中单独剥离出的 `canopus.astrolink` 接口注入实现：一个**可独立交叉编译的 Rust `staticlib` 工程**（`p65_astrolink`），编译产物 `p65_astrolink.ko` 不依赖 Chaos 任何应用代码，也不安装原生应用、不建 LVGL 页面、不注册桌面图标；只需由表盘写入 `/data/astrolink/astrolink.ko` 并 `insmod /data/astrolink/astrolink.ko astrolink_p65`，即可把 QuickJS 扩展挂进固件，供快应用 `require('@app-module/canopus.astrolink')` 使用。
+本源码包是 `canopus.astrolink` 接口注入实现的独立版本：一个**可独立交叉编译的 Rust `staticlib` 工程**（`p65_astrolink`），编译产物 `p65_astrolink.ko` 不依赖任何应用代码，也不安装原生应用、不建 LVGL 页面、不注册桌面图标；只需由表盘写入 `/data/astrolink/astrolink.ko` 并 `insmod /data/astrolink/astrolink.ko astrolink_p65`，即可把 QuickJS 扩展挂进固件，供快应用 `require('@app-module/canopus.astrolink')` 使用。
 
-源码与 Chaos `src/astrolink/` 逐字节一致，另配最小入口 `src/lib.rs` 与独立链接/打包链；不依赖 Chaos 仓库即可完成构建、审计与移植。
+源码包含 `src/astrolink/` 模块实现，另配最小入口 `src/lib.rs` 与独立链接/打包链；无需依赖其他仓库即可完成构建、审计与移植。
 
 ## 1. 源码清单
 
@@ -75,7 +75,7 @@ bash verify/run_dev.sh
 ## 4. 验证记录
 
 - `bash build.sh alink-arm`：交叉编译通过，产出 `p65_astrolink.ko`（101,592 B，`e_entry=0x69E5`），段 `.text 0x72D2 / .rodata 0x0850 / .data 0x73A0 / .bss 0x01F0`。
-- 静态审计：ko 内 `qnes` / `extblur` / `chaos` / `data/chaos` 均为 0 次，UND 仅 0 号空项。
+- 静态审计：ko 内 `qnes` / `extblur` 均为 0 次，UND 仅 0 号空项。
 - `bash verify/test_astrolink_host.sh`：3 passed（selftest 19/0 + Primitive 契约 + p65_abi 表）。
 - 表盘审计与 Lua 离线模拟：`verify_dist.py` 20 项 OK、`sim_face.py` 覆盖 idle / click / reclick / reboot 全状态机。
 
