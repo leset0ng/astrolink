@@ -1,0 +1,342 @@
+-- AstroLink 接口注入表盘（Redmi Watch 6 / p65，全新自写表盘，不基于「心情」表盘）
+-- 职责：只把 canopus.astrolink 接口注入系统（最小 ko 写入 /data/astrolink 并 insmod），
+--       不安装任何原生应用、不注册桌面图标、不改系统其他配置。
+local lvgl = require("lvgl")
+
+-- ================== 载荷（最小接口注入模块，base64）==================
+local KO_B64 = @@KO@@
+
+-- ================== 基础 ==================
+local B64CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64T = {}
+for i = 1, #B64CHARS do B64T[B64CHARS:byte(i)] = i - 1 end
+
+local DATA_DIR = "/data/astrolink"
+local KO_PATH = DATA_DIR .. "/astrolink.ko"
+local LS_PATH = DATA_DIR .. "/lsmod.snap"
+local MODULE_NAME = "astrolink_p65"
+
+local V_BG    = 0x05080D
+local V_PANEL = 0x0E1420
+local V_LINE  = 0x1D2A3D
+local V_TXT   = 0xF2F6FB
+local V_TXT2  = 0x8B9BB0
+local V_ACC   = 0x2F6BFF
+local V_OK    = 0x2DD48A
+local V_WARN  = 0xFFD24A
+local V_ERR   = 0xFF4D3D
+local V_RAD   = 28
+
+local function write_file(path, data)
+  local f = io.open(path, "wb")
+  if not f then return false end
+  f:write(data)
+  f:close()
+  return true
+end
+
+local function read_file(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function run(cmd)
+  local ok, _, code = os.execute(cmd)
+  if ok == nil then ok = false end
+  return ok and (code == nil or code == 0), code
+end
+
+local function module_loaded()
+  run("lsmod > " .. LS_PATH)
+  local s = read_file(LS_PATH)
+  if s then os.remove(LS_PATH) end
+  if not s then return false end
+  return string.find(s, MODULE_NAME, 1, true) ~= nil
+end
+
+
+-- 增量 base64 解码：每拍只解 16K 字符，写入当前缓冲，避免卡死 UI 线程。
+local KO_SLICE = 16384
+local P = { fh = false, pos = 1, out = {}, n = 0 }
+
+local function b64_decode_into(s, from, to, out, n)
+  local i = from
+  while i + 3 <= to do
+    local b1, b2, b3, b4 = s:byte(i, i + 3)
+    local v1, v2 = B64T[b1], B64T[b2]
+    if not v1 or not v2 then break end
+    local v3, v4 = B64T[b3], B64T[b4]
+    if v3 and v4 then
+      local x = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
+      n = n + 1
+      out[n] = string.char(math.floor(x / 65536) % 256,
+                           math.floor(x / 256) % 256, x % 256)
+    elseif b3 == 61 then
+      n = n + 1
+      out[n] = string.char((v1 * 4 + math.floor(v2 / 16)) % 256)
+      break
+    elseif b4 == 61 and v3 then
+      local x = v1 * 1024 + v2 * 16 + math.floor(v3 / 4)
+      n = n + 1
+      out[n] = string.char(math.floor(x / 256) % 256, x % 256)
+      break
+    else
+      break
+    end
+    i = i + 4
+  end
+  return n
+end
+
+-- ================== 界面（全新表盘布局）==================
+local SCR_W = lvgl.HOR_RES()
+local SCR_H = lvgl.VER_RES()
+if type(SCR_W) ~= "number" or SCR_W < 100 then SCR_W = 432 end
+if type(SCR_H) ~= "number" or SCR_H < 100 then SCR_H = 514 end
+
+local root = lvgl.Object(nil, {
+  w = SCR_W, h = SCR_H,
+  outline_width = 0, border_width = 0, pad_all = 0,
+  bg_opa = lvgl.OPA(100), bg_color = V_BG,
+})
+root:clear_flag(lvgl.FLAG.SCROLLABLE)
+root:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+root:add_flag(lvgl.FLAG.CLICKABLE)
+
+local function face(size)
+  for _, name in ipairs({ "MiSans-Regular", "montserrat" }) do
+    local ok, f = pcall(function() return lvgl.Font(name, size) end)
+    if ok and f then return f end
+  end
+  return nil
+end
+
+local function with_font(spec, size)
+  local f = face(size)
+  if f then spec.text_font = f end
+  return spec
+end
+
+local function label(parent, text, x_ofs, y_ofs, color, size, align_type)
+  return lvgl.Label(parent, with_font({
+    text = text,
+    text_color = color,
+    align = { type = align_type or lvgl.ALIGN.CENTER, x_ofs = x_ofs, y_ofs = y_ofs },
+  }, size))
+end
+
+-- 顶部品牌
+label(root, "ASTROLINK", 0, -206, V_TXT2, 14)
+
+-- 表盘时间（系统 os.date 可用则实时显示；不可用退回占位）
+local clock_label = label(root, "--:--", 0, -142, V_TXT, 58)
+
+-- 接口状态卡
+local card = lvgl.Object(root, {
+  w = SCR_W - 44, h = 150,
+  bg_opa = lvgl.OPA(100), bg_color = V_PANEL,
+  border_width = 1, border_color = V_LINE,
+  radius = V_RAD, pad_all = 0,
+  align = { type = lvgl.ALIGN.CENTER, x_ofs = 0, y_ofs = 36 },
+})
+card:clear_flag(lvgl.FLAG.SCROLLABLE)
+card:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+
+label(card, "canopus.astrolink", 0, -40, V_TXT2, 15)
+local status_label = label(card, "未注入", 0, 4, V_TXT, 22)
+local detail_label = label(card, "点下方按钮手动注入接口", 0, 44, V_TXT2, 13)
+
+-- 手动重试按钮
+local btn = lvgl.Object(root, {
+  w = 276, h = 56,
+  bg_opa = lvgl.OPA(100), bg_color = V_ACC,
+  border_width = 0,
+  radius = V_RAD, pad_all = 0,
+  align = { type = lvgl.ALIGN.CENTER, x_ofs = 0, y_ofs = 164 },
+})
+btn:clear_flag(lvgl.FLAG.SCROLLABLE)
+btn:add_flag(lvgl.FLAG.CLICKABLE)
+btn:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+label(btn, "注入接口", 0, 0, V_TXT, 22)
+
+local function set_status(text, color, detail)
+  if status_label then status_label:set { text = text, text_color = color or V_TXT } end
+  if detail and detail_label then detail_label:set { text = detail, text_color = V_TXT2 } end
+end
+-- 占位初始化；下面由 refresh_initial 更新为实际状态
+
+-- ================== 注入状态机（80ms 一拍）==================
+local STEP_CHECK, STEP_WRITE, STEP_HOLD, STEP_INSMOD = 0, 1, 2, 3
+local state = { step = STEP_CHECK, timer = nil, held = false, busy = false, ticks = 0, clock_ticks = 0 }
+
+local function stop_timer()
+  if state.timer then
+    state.timer:delete()
+    state.timer = nil
+  end
+  state.busy = false
+end
+
+local function fail(msg)
+  stop_timer()
+  if P.fh then pcall(function() P.fh:close() end) end
+  P.fh = false
+  set_status("注入失败", V_ERR, msg or "请重试")
+end
+
+local function next_step()
+  if state.step == STEP_CHECK then
+    run("mkdir " .. DATA_DIR)
+    if module_loaded() then
+      stop_timer()
+      set_status("接口已注入", V_OK, "重启后需重新注入")
+      return
+    end
+    P.phase = 0
+    P.fh = false
+    P.pos = 1
+    P.out = {}
+    P.n = 0
+    state.held = false
+    state.step = STEP_WRITE
+    set_status("正在部署接口…", V_WARN, "写入 /data/astrolink")
+    return
+  end
+
+  if state.step == STEP_WRITE then
+    if P.fh == false then
+      P.fh = io.open(KO_PATH, "wb")
+      if not P.fh then
+        fail("写接口文件失败")
+        return
+      end
+      P.pos = 1
+      P.out = {}
+      P.n = 0
+    end
+    local len = #KO_B64
+    local stop = P.pos + KO_SLICE - 1
+    if stop > len then stop = len end
+    P.n = b64_decode_into(KO_B64, P.pos, stop, P.out, P.n)
+    if P.n >= 8192 or stop >= len then
+      if P.n > 0 then P.fh:write(table.concat(P.out, "", 1, P.n)) end
+      P.out = {}
+      P.n = 0
+    end
+    P.pos = stop + 1
+    if P.pos <= len then
+      set_status("部署接口 " .. math.floor(P.pos * 100 / len) .. "%", V_WARN, "写入 /data/astrolink")
+      return
+    end
+    P.fh:close()
+    P.fh = false
+    state.held = false
+    state.step = STEP_HOLD
+    return
+  end
+
+  if state.step == STEP_HOLD then
+    -- 先亮一拍状态，再 insmod（同步阻塞 0.5~2s）
+    if not state.held then
+      state.held = true
+      set_status("正在注入接口…", V_WARN, "insmod " .. MODULE_NAME)
+      return
+    end
+    state.step = STEP_INSMOD
+    return
+  end
+
+  if state.step == STEP_INSMOD then
+    local ok, code = run("insmod " .. KO_PATH .. " " .. MODULE_NAME)
+    if not ok then
+      if module_loaded() then
+        stop_timer()
+        set_status("接口已注入", V_OK, "重启后需重新注入")
+      else
+        fail("insmod 失败" .. (code and (" (" .. tostring(code) .. ")") or ""))
+      end
+      return
+    end
+    if module_loaded() then
+      stop_timer()
+      set_status("接口已注入", V_OK, "重启后需重新注入")
+    else
+      fail("模块未加载")
+    end
+    return
+  end
+end
+
+local function tick_cb()
+  -- 时钟：每 12 拍（≈1s）刷新一次
+  state.clock_ticks = state.clock_ticks + 1
+  if state.clock_ticks >= 12 then
+    state.clock_ticks = 0
+    local ok, s = pcall(os.date, "%H:%M")
+    if ok and type(s) == "string" and #s >= 4 then
+      clock_label:set { text = s }
+    end
+  end
+  if state.busy then
+    local called, ret = pcall(next_step)
+    if not called then
+      fail(tostring(ret))
+    end
+  end
+end
+
+local function begin_inject()
+  if state.busy then return end
+  state.busy = true
+  state.step = STEP_CHECK
+  state.held = false
+  if not state.timer then
+    state.timer = lvgl.Timer {
+      period = 80,
+      repeat_count = -1,
+      paused = true,
+      cb = tick_cb,
+    }
+    if not state.timer then
+      state.busy = false
+      set_status("定时器创建失败", V_ERR, "请点按钮重试")
+      return
+    end
+    state.timer:resume()
+    state.timer:ready()
+  end
+  -- 立即做第一次检查，避免空等一拍
+  local called, ret = pcall(next_step)
+  if not called then fail(tostring(ret)) end
+end
+
+btn:onClicked(function()
+  if state.busy then return end
+  begin_inject()
+end)
+
+-- ================== 入口 ==================
+local astrolink = {}
+function pageOnPause() end
+function pageOnResume() end
+function astrolink.init(theme)
+  return root
+end
+
+-- 脚本装载即建树（表盘入口），随后自动注入接口
+local function refresh_initial()
+  local ok, loaded = pcall(module_loaded)
+  if ok and loaded then
+    set_status("接口已注入", V_OK, "重启后需重新注入")
+  else
+    set_status("未注入", V_TXT2, "点下方按钮手动注入接口")
+  end
+end
+
+-- 进入表盘不自动注入：只建树 + 显示状态，等用户点「注入接口」。
+clock_label:set { text = "LINK" }
+refresh_initial()
+astrolink.init("theme1")

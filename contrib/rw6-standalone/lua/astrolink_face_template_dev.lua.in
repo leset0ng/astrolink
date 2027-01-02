@@ -1,0 +1,403 @@
+-- AstroLink 接口注入表盘（Redmi Watch 6 / p65）—— 基于 LuaDevTemplate 开发
+--
+-- 职责：把最小接口注入模块 p65_astrolink.ko 写入 /data/astrolink 并 insmod，
+--       从而把 canopus.astrolink 接口挂进系统。不安装原生应用、不建桌面图标。
+-- 行为：进入表盘只建界面 + 显示状态；必须点击「注入接口」按钮才执行注入。界面只保留状态与按钮。
+--
+-- 参考：
+--   https://github.com/FangAiden/LuaDevTemplate
+--   https://github.com/FangAiden/Vela_Application_Documentation
+
+local lvgl = require("lvgl")
+
+-- ==================== 载荷：p65_astrolink.ko（base64） ====================
+local KO_B64 = @@KO@@
+
+-- ==================== 常量与工具 ====================
+local B64CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64T = {}
+for i = 1, #B64CHARS do B64T[B64CHARS:byte(i)] = i - 1 end
+
+local DATA_DIR    = "/data/astrolink"
+local KO_PATH     = DATA_DIR .. "/astrolink.ko"
+local LS_PATH     = DATA_DIR .. "/lsmod.snap"
+local MODULE_NAME = "astrolink_p65"
+
+local C_BG     = 0x1C1C1E   -- Chaos: V_DEEP 深灰背景
+local C_PANEL  = 0x2C2C2E   -- Chaos: V_MID 卡片
+local C_LINE   = 0x2A2A2C   -- Chaos: V_LINE2 卡片描边
+local C_TEXT   = 0xF2F2F2   -- Chaos: V_TXT
+local C_TEXT2  = 0xB3B3B3   -- Chaos: V_TXT2
+local C_DIM    = 0xB3B3B3
+local C_ACCENT = 0x2563EB   -- Chaos: V_ACC_BG 主操作蓝
+local C_ACCENT_DIM = 0x1D4ED8
+local C_OK     = 0x30D158   -- Chaos: V_OK
+local C_WARN   = 0xFFD60A   -- Chaos: V_WARN
+local C_ERR    = 0xFF453A   -- Chaos: V_ERR
+local C_WHITE  = 0xF2F2F2
+
+-- 文档：HOR_RES / VER_RES 为常量；模板示例按函数调用。两种形式都兼容。
+local function res(v, fallback)
+  if type(v) == "function" then
+    local ok, n = pcall(v)
+    if ok and type(n) == "number" then return n end
+  elseif type(v) == "number" then
+    return v
+  end
+  return fallback
+end
+local SCR_W = res(lvgl.HOR_RES, 432)
+local SCR_H = res(lvgl.VER_RES, 514)
+
+local function write_file(path, data)
+  local f = io.open(path, "wb")
+  if not f then return false end
+  f:write(data)
+  f:close()
+  return true
+end
+
+local function read_file(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local function run(cmd)
+  local ok, _, code = os.execute(cmd)
+  if ok == nil then ok = false end
+  return ok and (code == nil or code == 0), code
+end
+
+local function module_loaded()
+  run("lsmod > " .. LS_PATH)
+  local s = read_file(LS_PATH)
+  if s then os.remove(LS_PATH) end
+  if not s then return false end
+  return string.find(s, MODULE_NAME, 1, true) ~= nil
+end
+
+-- 增量 base64 解码：每拍 16K 字符，避免阻塞 UI 线程
+local KO_SLICE = 16384
+local P = { fh = false, pos = 1, out = {}, n = 0 }
+
+local function b64_decode_into(s, from, to, out, n)
+  local i = from
+  while i + 3 <= to do
+    local b1, b2, b3, b4 = s:byte(i, i + 3)
+    local v1, v2 = B64T[b1], B64T[b2]
+    if not v1 or not v2 then break end
+    local v3, v4 = B64T[b3], B64T[b4]
+    if v3 and v4 then
+      local x = v1 * 262144 + v2 * 4096 + v3 * 64 + v4
+      n = n + 1
+      out[n] = string.char(math.floor(x / 65536) % 256,
+                           math.floor(x / 256) % 256, x % 256)
+    elseif b3 == 61 then
+      n = n + 1
+      out[n] = string.char((v1 * 4 + math.floor(v2 / 16)) % 256)
+      break
+    elseif b4 == 61 and v3 then
+      local x = v1 * 1024 + v2 * 16 + math.floor(v3 / 4)
+      n = n + 1
+      out[n] = string.char(math.floor(x / 256) % 256, x % 256)
+      break
+    else
+      break
+    end
+    i = i + 4
+  end
+  return n
+end
+
+-- ==================== 界面（按 LuaDevTemplate / lvgl 文档） ====================
+local OPA = (type(lvgl.OPA) == "function") and lvgl.OPA or function(v) return v end
+
+local function font_of(size)
+  -- p65 实测可用的是 lvgl.Font(name, size)（v1 曾用 MiSans-Regular/montserrat）；
+  -- 文档里是 lvgl.Font(name, size, weight)。两种签名都试，失败则用默认字体。
+  for _, args in ipairs({
+    { "MiSans-Regular", size },
+    { "montserrat", size },
+    { "montserrat", size, "normal" },
+  }) do
+    local ok, f = pcall(lvgl.Font, args[1], args[2], args[3])
+    if ok and f then return f end
+  end
+  return nil
+end
+
+local function styled(spec, size)
+  local f = font_of(size)
+  if f then spec.text_font = f end
+  return spec
+end
+
+local root = lvgl.Object(nil, {
+  w = SCR_W,
+  h = SCR_H,
+  bg_opa = OPA(100),
+  bg_color = C_BG,
+  border_width = 0,
+  pad_all = 0,
+})
+root:clear_flag(lvgl.FLAG.SCROLLABLE)
+root:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+root:add_flag(lvgl.FLAG.CLICKABLE)
+
+-- 标题（Chaos 风格：深灰底 + 浅色 32 号标题）
+local title_label = lvgl.Label(root, styled({
+  text = "AstroLink",
+  text_color = C_TEXT,
+  align = { type = lvgl.ALIGN.CENTER, y_ofs = -185 },
+}, 32))
+
+-- 状态卡片（Chaos：w=屏宽-32、1px 描边、圆角 24、#2C2C2E）
+local card = lvgl.Object(root, {
+  w = SCR_W - 32,
+  h = 150,
+  bg_opa = OPA(100),
+  bg_color = C_PANEL,
+  border_width = 1,
+  border_color = C_LINE,
+  radius = 24,
+  pad_all = 0,
+  align = { type = lvgl.ALIGN.CENTER, y_ofs = -78 },
+})
+card:clear_flag(lvgl.FLAG.SCROLLABLE)
+card:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+
+local card_title = lvgl.Label(card, styled({
+  text = "canopus.astrolink",
+  text_color = C_TEXT2,
+  align = { type = lvgl.ALIGN.TOP_MID, y_ofs = 18 },
+}, 20))
+
+local status_label = lvgl.Label(card, styled({
+  text = "未注入",
+  text_color = C_TEXT2,
+  align = { type = lvgl.ALIGN.CENTER, y_ofs = 2 },
+}, 24))
+
+local detail_label = lvgl.Label(card, styled({
+  text = "",
+  text_color = C_TEXT2,
+  align = { type = lvgl.ALIGN.BOTTOM_MID, y_ofs = -16 },
+}, 16))
+
+-- 主按钮（Chaos：w=屏宽-32、h=64、圆角 24、#2563EB、1px 同色描边）
+local button = lvgl.Object(root, {
+  w = SCR_W - 32,
+  h = 64,
+  radius = 24,
+  bg_opa = OPA(100),
+  bg_color = C_ACCENT,
+  border_width = 1,
+  border_color = C_ACCENT,
+  pad_all = 0,
+  align = { type = lvgl.ALIGN.CENTER, y_ofs = 55 },
+})
+button:clear_flag(lvgl.FLAG.SCROLLABLE)
+button:add_flag(lvgl.FLAG.CLICKABLE)
+button:add_flag(lvgl.FLAG.EVENT_BUBBLE)
+
+local button_label = lvgl.Label(button, styled({
+  text = "注入接口",
+  text_color = C_TEXT,
+  align = lvgl.ALIGN.CENTER,
+}, 24))
+
+local function set_status(text, color, detail)
+  if status_label then status_label:set({ text = text, text_color = color or C_TEXT2 }) end
+  if detail then detail_label:set({ text = detail, text_color = C_TEXT2 }) end
+end
+
+local function set_button_color(c)
+  pcall(function() button:set({ bg_color = c, border_color = c }) end)
+end
+
+-- ==================== 注入状态机（80ms 一拍） ====================
+local STEP_CHECK, STEP_WRITE, STEP_HOLD, STEP_INSMOD = 0, 1, 2, 3
+local state = { step = STEP_CHECK, timer = nil, held = false, busy = false }
+
+local function stop_timer()
+  if state.timer then
+    pcall(function() state.timer:delete() end)
+    state.timer = nil
+  end
+  state.busy = false
+end
+
+local function fail(msg)
+  stop_timer()
+  if P.fh then pcall(function() P.fh:close() end) end
+  P.fh = false
+  set_button_color(C_ACCENT)
+  set_status("注入失败", C_ERR, msg or "请点按钮重试")
+end
+
+local function succeed()
+  stop_timer()
+  set_button_color(C_ACCENT)
+  set_status("接口已注入", C_OK, "重启后需重新注入")
+end
+
+local function next_step()
+  if state.step == STEP_CHECK then
+    run("mkdir " .. DATA_DIR)
+    if module_loaded() then
+      succeed()
+      return
+    end
+    P.fh = false
+    P.pos = 1
+    P.out = {}
+    P.n = 0
+    state.held = false
+    state.step = STEP_WRITE
+    set_status("正在部署接口…", C_WARN, "写入 /data/astrolink")
+    return
+  end
+
+  if state.step == STEP_WRITE then
+    if P.fh == false then
+      P.fh = io.open(KO_PATH, "wb")
+      if not P.fh then
+        fail("写接口文件失败")
+        return
+      end
+      P.pos = 1
+      P.out = {}
+      P.n = 0
+    end
+    local len = #KO_B64
+    local stop = P.pos + KO_SLICE - 1
+    if stop > len then stop = len end
+    P.n = b64_decode_into(KO_B64, P.pos, stop, P.out, P.n)
+    if P.n >= 8192 or stop >= len then
+      if P.n > 0 then P.fh:write(table.concat(P.out, "", 1, P.n)) end
+      P.out = {}
+      P.n = 0
+    end
+    P.pos = stop + 1
+    if P.pos <= len then
+      set_status("部署接口 " .. math.floor(P.pos * 100 / len) .. "%", C_WARN, "写入 /data/astrolink")
+      return
+    end
+    P.fh:close()
+    P.fh = false
+    state.held = false
+    state.step = STEP_HOLD
+    return
+  end
+
+  if state.step == STEP_HOLD then
+    -- insmod 同步阻塞 0.5~2s：先亮一拍状态让界面刷新
+    if not state.held then
+      state.held = true
+      set_status("正在注入接口…", C_WARN, "insmod " .. MODULE_NAME)
+      return
+    end
+    state.step = STEP_INSMOD
+    return
+  end
+
+  if state.step == STEP_INSMOD then
+    local ok, code = run("insmod " .. KO_PATH .. " " .. MODULE_NAME)
+    if not ok then
+      if module_loaded() then
+        succeed()
+      else
+        fail("insmod 失败" .. (code and (" (" .. tostring(code) .. ")") or ""))
+      end
+      return
+    end
+    if module_loaded() then
+      succeed()
+    else
+      fail("模块未加载")
+    end
+    return
+  end
+end
+
+local function tick_cb()
+  if state.busy then
+    local ok, err = pcall(next_step)
+    if not ok then fail(tostring(err)) end
+  else
+    stop_timer()
+  end
+end
+
+local function begin_inject()
+  if state.busy then return end
+  state.busy = true
+  state.step = STEP_CHECK
+  state.held = false
+  set_button_color(C_ACCENT_DIM)
+  if not state.timer then
+    local ok, tm = pcall(function()
+      return lvgl.Timer {
+        period = 80,
+        repeat_count = -1,
+        cb = tick_cb,
+      }
+    end)
+    if not ok or not tm then
+      fail("定时器创建失败")
+      return
+    end
+    state.timer = tm
+    pcall(function() tm:resume() end)
+  end
+  local ok, err = pcall(next_step)
+  if not ok then fail(tostring(err)) end
+end
+
+local function on_button_clicked()
+  if state.busy then return end
+  begin_inject()
+end
+-- p65 的 lvgl 绑定实测有 onClicked（v1 用的就是它）；文档模板用 onevent。
+local click_ok = pcall(function()
+  if type(button.onClicked) == "function" then
+    button:onClicked(on_button_clicked)
+  else
+    button:onevent(lvgl.EVENT.CLICKED, on_button_clicked)
+  end
+end)
+if not click_ok then
+  pcall(function() button:onevent(lvgl.EVENT.CLICKED, on_button_clicked) end)
+end
+
+-- ==================== 进入表盘：只显示状态，不自动注入 ====================
+local function refresh_initial()
+  local ok, loaded = pcall(module_loaded)
+  if ok and loaded then
+    set_status("接口已注入", C_OK, "重启后需重新注入")
+  else
+    set_status("未注入", C_TEXT2, "")
+  end
+end
+refresh_initial()
+
+-- 生命周期（若宿主调用则暂停/恢复定时器）
+function pageOnPause()
+  if state.timer then pcall(function() state.timer:pause() end) end
+end
+function pageOnResume()
+  if state.timer then pcall(function() state.timer:resume() end) end
+end
+
+-- ==================== RW6 表盘入口契约 ====================
+-- p65 的 0x0903 表盘/应用运行时会执行本脚本，并通过 _lua/astrolink/astrolink.lua
+-- 约定的入口表 astrolink.init(theme) 取根对象（见 chaos_rw6_port 的 v1/v2 空白教训）。
+-- 没有这张表时界面不会被挂载，只会露出容器头里遗留的默认小组件（看起来像「心情」）。
+local astrolink = {}
+function astrolink.init(theme)
+  return root
+end
+astrolink.init("theme1")
